@@ -1,0 +1,48 @@
+# Builds Larp Launcher on GitHub and publishes it on the Releases page.
+# Start it from the Actions tab: "Release" > "Run workflow", then type the version number.
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version number, like 1.0.0 (use a higher number each time)
+        required: true
+        default: 1.0.0
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Set version number
+        shell: bash
+        run: |
+          v="${{ inputs.version }}"
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "The version must look like 1.2.3"; exit 1; }
+          sed -i "s/\"version\": \"[^\"]*\"/\"version\": \"$v\"/" src-tauri/tauri.conf.json
+          sed -i "0,/^version = \".*\"/s//version = \"$v\"/" src-tauri/Cargo.toml
+      - name: Build the app and installer
+        run: npx --yes @tauri-apps/cli@2 build
+      - name: Gather the downloads
+        shell: bash
+        run: |
+          v="${{ inputs.version }}"
+          mkdir dist
+          cp src-tauri/target/release/bundle/nsis/*-setup.exe "dist/Larp-Launcher-$v-Setup.exe"
+          cp src-tauri/target/release/larp-launcher.exe "dist/Larp-Launcher-$v-Portable.exe"
+      - name: Publish the release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ inputs.version }}
+          name: Larp Launcher ${{ inputs.version }}
+          files: dist/*
+          body: |
+            **Larp-Launcher-${{ inputs.version }}-Setup.exe** installs Larp Launcher with a Start menu shortcut and an uninstaller.
+            **Larp-Launcher-${{ inputs.version }}-Portable.exe** runs without installing. Keep it in any folder.
+
+            Windows may show "Windows protected your PC" because the app isn't code-signed. Click **More info**, then **Run anyway**.

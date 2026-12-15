@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Larp Launcher</title>
+<style>
+:root{--bg:#141720;--panel:#1b1f2b;--raise:#262c3d;--line:#2a3042;--text:#ebe9f4;--mute:#8b90a7;--accent:#ff6f91;--ink:#2a0a14;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;overflow:hidden;display:grid;grid-template-columns:220px 1fr;grid-template-rows:minmax(0,1fr);background:var(--bg);color:var(--text);font:14px/1.4 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+aside{background:var(--panel);border-right:1px solid var(--line);padding:20px 12px;overflow:auto;display:flex;flex-direction:column}
+.brand .mark{width:28px;height:28px;flex:none}
+.mark .m1{fill:var(--mute);opacity:.45}.mark .m2{fill:var(--mute);opacity:.7}.mark .m3{fill:var(--mute)}.mark .m4{fill:var(--text)}
+.brand{display:flex;align-items:center;gap:9px;white-space:nowrap;font:700 21px "Segoe UI Variable Display","Segoe UI",sans-serif;letter-spacing:-.03em;padding:0 10px 18px}
+nav{display:grid;gap:2px}
+nav button{text-align:left;background:none;border:0;border-radius:6px;padding:8px 10px;color:var(--mute);font:inherit;cursor:pointer}
+nav button:hover{color:var(--text)}
+nav button.on{background:var(--raise);color:var(--text)}
+nav .folder{display:flex;align-items:center;gap:6px}
+nav .chev{display:inline-block;width:12px;transition:transform .15s}
+nav .folder[aria-expanded=true] .chev{transform:rotate(90deg)}
+nav .dot{width:6px;height:6px;border-radius:50%;background:var(--accent);margin-left:auto}
+nav .sub{display:grid;gap:2px;margin-left:14px;padding-left:6px;border-left:1px solid var(--line)}
+main{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0}
+.reveal{display:none}
+body.autohide .reveal{display:block;position:absolute;top:0;left:0;right:0;height:16px;z-index:4}
+body.autohide .reveal::after{content:'';position:absolute;top:5px;left:50%;width:44px;height:4px;margin-left:-22px;border-radius:2px;background:var(--line)}
+body.autohide header{position:absolute;top:0;left:0;right:0;z-index:5;background:var(--panel);box-shadow:0 10px 28px rgba(0,0,0,.28);transform:translateY(-100%);transition:transform .18s ease}
+body.autohide .reveal:hover+header,body.autohide header:hover,body.autohide header:focus-within,body.autohide header.keep{transform:none}
+header{display:flex;gap:8px;padding:16px 20px;border-bottom:1px solid var(--line)}
+header input{flex:1;min-width:0}
+#grid{flex:1;min-height:0;overflow:auto;padding:24px 20px;display:grid;grid-template-columns:repeat(auto-fill,var(--cover-w,170px));justify-content:center;gap:22px 16px;align-content:start}
+.empty{grid-column:1/-1;justify-self:center;text-align:center;color:var(--mute);max-width:46ch;line-height:1.6}
+.card{position:relative;cursor:pointer;border-radius:8px;outline-offset:4px;user-select:none}
+.card img{-webkit-user-drag:none}
+.card.placeholder{opacity:.25}
+.ghost{position:fixed;z-index:40;pointer-events:none;margin:0}
+.ghost .cover{box-shadow:0 18px 40px rgba(0,0,0,.45);transform:rotate(-2deg) scale(1.03)}
+.ghost .ico,.ghost .play{display:none}
+body.dragging,body.dragging *{cursor:grabbing!important}
+body.dragging .card .ico,body.dragging .card .play{opacity:0!important}
+.cover{aspect-ratio:2/3;border-radius:8px;overflow:hidden;position:relative;background:var(--raise);transition:transform var(--fx-dur,.18s) ease,box-shadow var(--fx-dur,.18s) ease}
+.cover::after{content:'';position:absolute;inset:0;z-index:1;pointer-events:none;opacity:0}
+.cover .play,.cover .ico{z-index:2}
+/* Hover animations, picked in Settings. The shelf and each preview carry data-hover. */
+[data-hover=grow]>.card:hover .cover{transform:scale(1.06);box-shadow:0 12px 28px rgba(0,0,0,.3)}
+[data-hover=lift]>.card:hover .cover{transform:translateY(-10px);box-shadow:0 20px 32px rgba(0,0,0,.4)}
+[data-hover=tilt]>.card .cover{transition-duration:calc(var(--fx-dur,.18s) * .6)}
+[data-hover=tilt]>.card:hover .cover{transform:perspective(700px) rotateX(var(--ry,0deg)) rotateY(var(--rx,0deg)) scale(1.04);box-shadow:0 16px 30px rgba(0,0,0,.35)}
+[data-hover=tilt]>.card:hover .cover::after{opacity:1;background:radial-gradient(circle at var(--gx,50%) var(--gy,30%),rgba(255,255,255,.32),transparent 55%)}
+[data-hover=glow]>.card:hover .cover{transform:scale(1.03);box-shadow:0 0 0 2px var(--accent),0 0 28px color-mix(in srgb,var(--accent) 60%,transparent)}
+[data-hover=shine]>.card:hover .cover{transform:scale(1.03)}
+[data-hover=shine]>.card:hover .cover::after{opacity:1;background:linear-gradient(105deg,transparent 30%,rgba(255,255,255,.38) 48%,transparent 66%) no-repeat;background-size:250% 100%;animation:fx-shine calc(var(--fx-dur,.18s) * 4.5) ease-out}
+[data-hover=bounce]>.card:hover .cover{animation:fx-bounce calc(var(--fx-dur,.18s) * 2.6) ease-out forwards}
+[data-hover=float]>.card:hover .cover{animation:fx-float calc(var(--fx-dur,.18s) * 11) ease-in-out infinite;box-shadow:0 16px 28px rgba(0,0,0,.32)}
+@keyframes fx-shine{from{background-position:130% 0}to{background-position:-30% 0}}
+@keyframes fx-bounce{0%{transform:scale(1)}45%{transform:scale(1.1)}70%{transform:scale(1.03)}100%{transform:scale(1.06)}}
+@keyframes fx-float{0%,100%{transform:translateY(-4px)}50%{transform:translateY(-11px)}}
+body.dragging .card .cover{transform:none!important;box-shadow:none!important;animation:none!important}
+body.dragging .card .cover::after{opacity:0!important}
+/* Previews in Settings */
+.fxs{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.box .fx{display:grid;justify-items:center;gap:8px;padding:12px 6px 8px;border:2px solid var(--line);background:var(--raise);border-radius:8px}
+.box .fx[aria-pressed=true]{border-color:var(--accent)}
+.fx .demo{width:52px}
+.fx .demo .ph{font-size:20px}
+.fxs+.fld{margin-top:14px}
+.speeds{display:flex;gap:6px}
+.box .speeds button[aria-pressed=true]{border-color:var(--accent);color:var(--text)}
+.cover .ph,.cover img{position:absolute;inset:0;width:100%;height:100%}
+.cover img{object-fit:cover}
+.cover img.wide{object-fit:contain}
+.ph{display:grid;place-items:center;font:700 54px "Segoe UI Variable Display","Segoe UI",sans-serif;color:rgba(255,255,255,.8)}
+.play{position:absolute;left:10px;right:10px;bottom:10px;padding:9px;border-radius:6px;background:var(--accent);color:var(--ink);font-weight:600;text-align:center;opacity:0;transform:translateY(6px);transition:opacity .15s,transform .15s}
+.card:hover .play,.card:focus-visible .play{opacity:1;transform:none}
+.ico{position:absolute;top:8px;width:28px;height:28px;border:0;border-radius:50%;background:rgba(10,12,18,.65);color:#fff;cursor:pointer;opacity:0;font-size:15px;line-height:1}
+.star{right:8px}.pin{right:42px}.more{left:8px}
+.card:hover .ico,.card:focus-within .ico,.star.on{opacity:1}
+.star.on{color:#ffd166}
+.pin.on{background:var(--accent);color:var(--ink)}
+.t{margin-top:8px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.s{display:flex;justify-content:space-between;color:var(--mute);font-size:12px}
+button{font:inherit}
+button:disabled{opacity:.6;cursor:default}
+header button[hidden]{display:none}
+header button,.box button{background:var(--raise);border:1px solid var(--line);color:var(--text);padding:8px 14px;border-radius:6px;cursor:pointer}
+header button:hover,.box button:hover{border-color:var(--mute)}
+.box button.primary{background:var(--accent);border-color:var(--accent);color:var(--ink);font-weight:600}
+.box button.danger{color:var(--danger,#ff8a8a);margin-top:4px}
+input,select{background:var(--bg);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:8px 10px;font:inherit;min-width:0}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.themes{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px}
+.box .theme{display:grid;gap:8px;padding:8px;text-align:left;background:var(--raise);border:2px solid var(--line);border-radius:8px}
+.box .theme[aria-pressed=true]{border-color:var(--accent)}
+.theme .sw{display:flex;height:34px;border-radius:5px;overflow:hidden;border:1px solid rgba(128,128,128,.4)}
+.theme .sw i{flex:1}
+.theme .sw i:last-child{flex:1.5}
+.side{margin-top:auto;text-align:left;background:none;border:0;border-radius:6px;padding:8px 10px;color:var(--mute);cursor:pointer}
+.side:hover{color:var(--text)}
+.fld{display:grid;gap:6px;margin-bottom:12px;color:var(--mute)}
+input[type=range]{padding:0;border:0;background:none;accent-color:var(--accent)}
+.covbox{position:relative;width:150px;aspect-ratio:2/3;border:2px dashed var(--line);border-radius:8px;overflow:hidden;display:grid;place-items:center;text-align:center;color:var(--mute);cursor:pointer;background:var(--bg)}
+.covbox img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;user-select:none}
+.covbox img:not([src]){display:none}
+.covbox.has span{display:none}
+.covbox.over{border-color:var(--accent);color:var(--text)}
+.covbox.has{border-style:solid;cursor:grab;touch-action:none;user-select:none}
+.covbox.has:active{cursor:grabbing}
+.covbox .gv,.covbox .gh{position:absolute;z-index:2;background:var(--accent);opacity:0;pointer-events:none}
+.covbox .gv{left:50%;top:0;bottom:0;width:1px}
+.covbox .gh{top:50%;left:0;right:0;height:1px}
+.covbox.snap-x .gv,.covbox.snap-y .gh{opacity:.9}
+.box .chk{display:flex;gap:8px;align-items:center;margin-bottom:8px;color:var(--text)}
+.box .chk input{width:16px;height:16px;accent-color:var(--accent)}
+.box h3{margin:22px 0 10px;font-size:14px;color:var(--text)}
+.box > .foot{position:sticky;bottom:-22px;z-index:3;margin:18px -22px -22px;padding:12px 22px 22px;background:var(--panel);border-top:1px solid var(--line)}
+.sect{border-bottom:1px solid var(--line)}
+.sect summary{display:flex;align-items:center;gap:8px;padding:12px 2px;cursor:pointer;list-style:none;font-weight:600;color:var(--text)}
+.sect summary::-webkit-details-marker{display:none}
+.sect summary .chev{display:inline-block;width:12px;color:var(--mute);transition:transform .15s}
+.sect[open] summary .chev{transform:rotate(90deg)}
+.sect summary:hover .chev{color:var(--text)}
+.sect-body{padding:2px 2px 16px}
+.cols{display:grid;grid-template-columns:1fr 1fr;column-gap:12px}
+.consoles{max-height:190px;overflow:auto;padding:8px 10px 0;margin-bottom:12px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+.fitrow{display:grid;gap:6px}
+.picker{display:grid;gap:8px;margin-top:4px}
+.picker[hidden]{display:none}
+.picker .hint{margin:0}
+.opts{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:12px 10px}
+.box .opt{display:grid;align-content:start;gap:3px;padding:0;background:none;border:0;text-align:left;color:var(--text);min-width:0}
+.opt img{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:6px;background:var(--raise);border:2px solid transparent}
+.opt img.wide{object-fit:contain}
+.opt:hover img,.opt:focus-visible img{border-color:var(--accent)}
+.opt span{font-size:12px;line-height:1.3;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.opt small{color:var(--mute);font-size:11px}
+.from{color:var(--mute);font-size:12px;margin:0}
+.covbox:not(.has)~.fitrow{display:none}
+#modal{position:fixed;inset:0;z-index:50;background:rgba(5,6,10,.7);display:grid;place-items:center}
+#modal[hidden]{display:none}
+.box{width:min(480px,92vw);max-height:86vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:22px}
+.box h2{margin:0 0 16px;font-size:18px}
+.box label{display:grid;gap:4px;margin-bottom:12px;color:var(--mute)}
+.row{display:flex;gap:6px}.row input{flex:1}
+.actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
+.actions.start{justify-content:flex-start}
+.erow{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.hint{color:var(--mute);font-size:12px;margin:0 0 12px}
+#toast{position:fixed;z-index:60;bottom:20px;left:50%;transform:translateX(-50%);background:var(--raise);border:1px solid var(--line);padding:10px 16px;border-radius:8px;max-width:80vw}
+#toast[hidden]{display:none}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<aside><div class="brand"><svg class="mark" viewBox="0 0 100 100" aria-hidden="true">
+    <rect x="15" y="72" width="70" height="7" rx="3.5" class="m3"/>
+    <rect x="19" y="35" width="12" height="37" rx="2.5" class="m1"/><rect x="33" y="28" width="12" height="44" rx="2.5" class="m2"/>
+    <rect x="58" y="33" width="12" height="39" rx="2.5" class="m1"/><rect x="72" y="38" width="10" height="34" rx="2.5" class="m2"/>
+    <rect x="44" y="20" width="15" height="44" rx="3" class="m4" transform="rotate(-11 51 72)"/></svg>Larp Launcher</div><nav id="nav"></nav><button id="settings" class="side">Settings</button></aside>
+<main>
+  <div class="reveal" aria-hidden="true"></div>
+  <header>
+    <input id="q" type="search" placeholder="Search your games" aria-label="Search your games">
+    <button id="addGame">Add PC game</button>
+    <button id="addRoms">Add ROMs</button>
+    <button id="addLauncher">Add launcher</button>
+    <button id="emus">Emulators</button>
+    <button id="sortAz" hidden title="Undo your arrangement of this tab">Sort A–Z</button>
+  </header>
+  <div id="grid" data-hover="grow"></div>
+</main>
+<div id="modal" hidden></div>
+<div id="toast" hidden></div>
+<script src="api.js"></script>
+<script src="renderer.js"></script>
+</body>
+</html>
