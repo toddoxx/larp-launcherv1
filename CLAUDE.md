@@ -21,6 +21,7 @@ Saved in `%APPDATA%\local.shelf\library.json`. The identifier stays `local.shelf
 - `db.meta[id]`: per-game extras for every game, Steam and Epic included: `mine` (My Games pin), `favorite`, `playtime`, `lastPlayed`, `cover`, `coverFit` {z,x,y,a}, `coverBg`, `coverAuto`, `coverFrom`, `scrapeTried`.
 - `db.emulators`: `systems` (array of libretro console names), `folder`, `deep`, `exts`, `ignored` (folder games the user removed).
 - `db.order[tab]`: the user's drag order per tab. `db.settings`: see `DEFAULTS` in renderer.js. `db.artVersion`: 2.
+- Cover display settings: `view` (grid, row, discs), `shape` (portrait, square, wide), `corners`, `coverSize`, `showNames`. Theme `custom` is built by `makePalette()` from `customColor` and `customMode` (dark, light, or empty to decide from the color), and keeps text and accent readable.
 
 ## Rules learned the hard way
 
@@ -29,6 +30,8 @@ Saved in `%APPDATA%\local.shelf\library.json`. The identifier stays `local.shelf
 - **The CSP blocks `style=""` attributes,** because Tauri adds a nonce. Use `data-css` plus `applyCss()`, or set styles from JS.
 - **The window's HTML drag-and-drop is taken over by Tauri** for dropping files. Game dragging is built from pointer events.
 - Keep the interface in sentence case, plain words, and no "Shelf" in user-facing text.
+- **Shelf cards carry the class `g`;** the hover previews in Settings don't. Layout and shape styles key off `body[data-view]` and `body[data-shape]` so the drag ghost (a clone on `body`) matches. Hand-made cover adjustments (`coverFit`) only apply to the Portrait shape, since they are stored for a 2:3 box.
+- The sidebar is one flat list with counts. Steam, Epic, PC games and Launchers hide while they have no games; emulators always show.
 
 ## Testing
 
