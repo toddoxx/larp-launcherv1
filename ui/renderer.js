@@ -146,9 +146,14 @@ const THEMES = {
 
 const HOVER_FX = [['none', 'None'], ['grow', 'Grow'], ['lift', 'Lift'], ['tilt', 'Tilt'], ['glow', 'Glow'], ['shine', 'Shine'], ['bounce', 'Bounce'], ['float', 'Float']];
 const FX_SPEEDS = [['slow', 'Relaxed', '.3s'], ['normal', 'Normal', '.18s'], ['fast', 'Quick', '.1s']];
-const DEFAULTS = { hoverFx: 'grow', fxSpeed: 'normal', coverSize: 170, theme: 'midnight', hidden: [], libOpen: true, emuOpen: true, autoHideBar: true, snap: true, autoArt: true, sgdbKey: '', openSections: ['size'] };
+// How the shelf shows covers. SHAPES: [key, label, width / height, how much wider the column is than a portrait one].
+const VIEWS = [['grid', 'Grid'], ['row', 'Row'], ['discs', 'Discs']];
+const SHAPES = [['portrait', 'Portrait', 2 / 3, 1], ['square', 'Square', 1, 1.15], ['wide', 'Wide', 16 / 9, 1.7]];
+const CORNERS = [['sharp', 'Sharp', '2px'], ['rounded', 'Rounded', '8px'], ['round', 'Round', '18px']];
+const DEFAULTS = { hoverFx: 'grow', fxSpeed: 'normal', coverSize: 170, theme: 'midnight', hidden: [], autoHideBar: true, snap: true, autoArt: true, sgdbKey: '', openSections: ['covers'],
+                   view: 'grid', shape: 'portrait', corners: 'rounded', showNames: true, customColor: '#2f4f8f', customMode: '' };
 const TOP_NAV = [['mine', 'My Games'], ['all', 'All games'], ['fav', 'Favorites'], ['recent', 'Recently played']];
-const SOURCE_NAV = [['steam', 'Steam'], ['epic', 'Epic Games'], ['pc', 'PC'], ['app', 'Launchers']];
+const SOURCE_NAV = [['steam', 'Steam'], ['epic', 'Epic Games'], ['pc', 'PC games'], ['app', 'Launchers']];
 const SIDEBAR_OPTS = [...TOP_NAV, ...SOURCE_NAV, ['emus', 'Emulators']];
 const STEAM_CDN = (appid, file) => `https://cdn.cloudflare.steamstatic.com/steam/apps/${appid}/${file}`;
 
@@ -176,21 +181,116 @@ window.addEventListener('beforeunload', flushSave);
 
 /* ---------- themes and settings ---------- */
 
-function applyTheme(id) {
-  const t = THEMES[id] || THEMES.midnight, st = document.documentElement.style;
+// Color math for building a whole theme out of one color.
+const hexRgb = h => { const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+function rgbHsl([r, g, b]) {
+  r /= 255; g /= 255; b /= 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  if (!d) return [0, 0, l];
+  const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [(h * 60 + 360) % 360, d / (1 - Math.abs(2 * l - 1)), l];
+}
+function hslHex(h, s, l) {
+  s = Math.max(0, Math.min(1, s)); l = Math.max(0, Math.min(1, l));
+  const a = s * Math.min(l, 1 - l);
+  const f = n => { const k = (n + h / 30) % 12; return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); };
+  return '#' + f(0) + f(8) + f(4);
+}
+const luminance = hex => {
+  const [r, g, b] = hexRgb(hex).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a, b) => { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+const validColor = c => /^#[0-9a-f]{6}$/i.test(c || '') ? c.toLowerCase() : DEFAULTS.customColor;
+const isDarkColor = c => luminance(validColor(c)) < 0.25;
+
+// "Your color": the picked color sets the background and panels; the accent comes from across the color wheel,
+// made bright (or deep) enough to stand out. mode is 'dark', 'light', or empty to decide from the color.
+function makePalette(color, mode) {
+  const hex = validColor(color), [h, s, l] = rgbHsl(hexRgb(hex));
+  const dark = mode ? mode === 'dark' : isDarkColor(hex);
+  const tint = Math.min(s, dark ? 0.4 : 0.5);
+  let v;
+  if (dark) {
+    const own = l <= 0.16, L = own ? l : 0.11, S = own ? s : tint; // a dark enough color is used exactly
+    v = { bg: own ? hex : hslHex(h, S, L), panel: hslHex(h, S, L + 0.045), raise: hslHex(h, S, L + 0.1), line: hslHex(h, S, L + 0.14),
+          text: hslHex(h, Math.min(s, 0.25), 0.93), mute: hslHex(h, Math.min(s, 0.2), 0.66), danger: '#ff8a8a' };
+  } else {
+    const own = l >= 0.9, L = own ? l : 0.95, S = own ? s : tint;
+    v = { bg: own ? hex : hslHex(h, S, L), panel: hslHex(h, S, Math.min(0.995, L + 0.035)), raise: hslHex(h, S, L - 0.06), line: hslHex(h, S, L - 0.12),
+          text: hslHex(h, Math.min(s, 0.35), 0.13), mute: hslHex(h, Math.min(s, 0.2), 0.4), danger: '#c0392b' };
+  }
+  // Text is made light or dark enough to read on the panels, for very saturated colors.
+  for (let tl = dark ? 0.93 : 0.13, i = 0; i < 6 && contrast(v.text, v.panel) < 7; i++) v.text = hslHex(h, Math.min(s, 0.25), tl += dark ? 0.01 : -0.02);
+  // Faint text (sources, play time) is made just light or dark enough to read on the panels.
+  for (let ml = dark ? 0.66 : 0.4, i = 0; i < 20 && contrast(v.mute, v.panel) < 4.5; i++) v.mute = hslHex(h, Math.min(s, 0.2), ml += dark ? 0.02 : -0.02);
+  const ah = s < 0.08 ? 345 : (h + 150) % 360; // a gray gets pink, as in the Midnight theme
+  // Brighter (dark themes) or deeper (light themes) until it stands out and the text on accent buttons is easy to read.
+  const deep = hslHex(ah, 0.6, 0.1), inkFor = a => contrast(deep, a) >= contrast('#ffffff', a) ? deep : '#ffffff';
+  let al = dark ? 0.66 : 0.44;
+  v.accent = hslHex(ah, 0.85, al);
+  for (let i = 0; i < 30 && (contrast(v.accent, v.bg) < 3.2 || contrast(inkFor(v.accent), v.accent) < 4.5); i++) {
+    v.accent = hslHex(ah, 0.85, al += dark ? 0.02 : -0.02);
+  }
+  v.ink = inkFor(v.accent); // text on accent buttons
+  return { name: 'Your color', dark: dark ? 1 : 0, v };
+}
+
+const themeOf = id => id === 'custom' ? makePalette(db.settings.customColor, db.settings.customMode) : THEMES[id] || THEMES.midnight;
+function paintTheme(t) {
+  const st = document.documentElement.style;
   for (const [k, v] of Object.entries(t.v)) st.setProperty('--' + k, v);
   st.colorScheme = t.dark ? 'dark' : 'light';
-  try { localStorage.setItem('shelf-theme', id); } catch {}
 }
-try { applyTheme(localStorage.getItem('shelf-theme') || 'midnight'); } catch {} // early, so the window never flashes the wrong colors
+function applyTheme(id) {
+  const t = themeOf(id);
+  paintTheme(t);
+  try { localStorage.setItem('shelf-theme', id); localStorage.setItem('shelf-theme-colors', JSON.stringify(t)); } catch {}
+}
+// Early, so the window never flashes the wrong colors.
+try { paintTheme(JSON.parse(localStorage.getItem('shelf-theme-colors')) || themeOf(localStorage.getItem('shelf-theme') || 'midnight')); } catch { paintTheme(THEMES.midnight); }
+
+const pick = (list, k, d = 0) => list.find(([x]) => x === k) || list[d];
+const viewNow = () => pick(VIEWS, db.settings.view)[0];
+const shapeNow = () => viewNow() === 'discs' ? 'disc' : pick(SHAPES, db.settings.shape)[0];
+const boxAspect = () => viewNow() === 'discs' ? 1 : pick(SHAPES, db.settings.shape)[2];
 
 function applySettings() {
-  document.documentElement.style.setProperty('--cover-w', db.settings.coverSize + 'px');
-  applyTheme(db.settings.theme);
+  const s = db.settings, root = document.documentElement.style, body = document.body;
+  const view = viewNow(), shape = pick(SHAPES, s.shape), corner = pick(CORNERS, s.corners, 1);
+  const width = s.coverSize * (view === 'discs' ? 1 : shape[3]) * (view === 'row' ? 1.3 : 1);
+  root.setProperty('--cover-w', Math.round(width) + 'px');
+  root.setProperty('--cover-ar', String(boxAspect()));
+  root.setProperty('--cover-r', corner[2]);
+  body.dataset.view = view;
+  body.dataset.shape = shapeNow();
+  body.classList.toggle('nonames', s.showNames === false);
+  applyTheme(s.theme);
   document.body.classList.toggle('autohide', !!db.settings.autoHideBar);
   $('#grid').dataset.hover = HOVER_FX.some(([k]) => k === db.settings.hoverFx) ? db.settings.hoverFx : 'grow';
   document.documentElement.style.setProperty('--fx-dur', (FX_SPEEDS.find(([k]) => k === db.settings.fxSpeed) || FX_SPEEDS[1])[2]);
+  syncSettingsUi();
+  updateArrows();
 }
+
+// Marks the chosen options in the top bar and in Settings, and colors the "Your color" preview.
+function syncSettingsUi() {
+  const s = db.settings, custom = themeOf('custom');
+  const now = { view: viewNow(), shape: pick(SHAPES, s.shape)[0], corners: pick(CORNERS, s.corners, 1)[0], customMode: custom.dark ? 'dark' : 'light' };
+  document.querySelectorAll('[data-set]').forEach(b => b.setAttribute('aria-pressed', now[b.dataset.set] === b.dataset.v));
+  document.querySelectorAll('[data-t]').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === s.theme));
+  const sw = document.querySelector('[data-t=custom] .sw');
+  if (sw) [...sw.children].forEach((i, n) => { i.style.background = [custom.v.bg, custom.v.panel, custom.v.text, custom.v.accent][n]; });
+}
+
+// Layout, shape and corner buttons, in the top bar and in Settings.
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-set]');
+  if (!b || !ready) return;
+  db.settings[b.dataset.set] = b.dataset.v;
+  if (b.dataset.set === 'customMode') db.settings.theme = 'custom';
+  applySettings(); render(); save();
+});
 
 // The Tilt animation leans the cover toward the pointer, with a light that follows it.
 let tilted = null;
@@ -220,12 +320,13 @@ function sourceLabel(g) {
   return g.system && emuSystems(emu).length > 1 ? `${emu.name} · ${consoleName(g.system)}` : emu.name;
 }
 
+// Which games each sidebar tab shows.
+const TABS = { mine: g => g.mine, fav: g => g.favorite, recent: g => g.lastPlayed, steam: g => g.type === 'steam',
+               epic: g => g.type === 'epic', app: g => g.type === 'app', pc: g => g.type === 'exe' };
+const inTab = (tab, g) => TABS[tab] ? !!TABS[tab](g) : tab.startsWith('emu:') ? g.emulatorId === tab.slice(4) : true;
+
 function visible() {
-  let l = all();
-  const by = { mine: g => g.mine, fav: g => g.favorite, recent: g => g.lastPlayed, steam: g => g.type === 'steam',
-               epic: g => g.type === 'epic', app: g => g.type === 'app', pc: g => g.type === 'exe' }[filter];
-  if (by) l = l.filter(by);
-  else if (filter.startsWith('emu:')) l = l.filter(g => g.emulatorId === filter.slice(4));
+  let l = all().filter(g => inTab(filter, g));
   if (q) l = l.filter(g => g.name.toLowerCase().includes(q));
   if (filter === 'recent') return l.sort((a, b) => b.lastPlayed - a.lastPlayed);
   l.sort(byName);
@@ -258,8 +359,9 @@ function emptyText() {
 function artSources(g) {
   if (g.cover) return [convertFileSrc(g.cover)];
   if (g.type !== 'steam') return [];
-  return [g.art && convertFileSrc(g.art), STEAM_CDN(g.appid, 'library_600x900.jpg'),
-          g.artWide && convertFileSrc(g.artWide), STEAM_CDN(g.appid, 'header.jpg')].filter(Boolean);
+  const tall = [g.art && convertFileSrc(g.art), STEAM_CDN(g.appid, 'library_600x900.jpg')];
+  const wide = [g.artWide && convertFileSrc(g.artWide), STEAM_CDN(g.appid, 'header.jpg')];
+  return (shapeNow() === 'wide' ? [...wide, ...tall] : [...tall, ...wide]).filter(Boolean); // the Wide shape prefers Steam's banner
 }
 
 function card(g) {
@@ -267,12 +369,14 @@ function card(g) {
   const h = hue(g.name), letter = esc([...g.name][0] || '?');
   const tint = g.cover && g.coverBg;
   const bg = tint ? g.coverBg : `linear-gradient(160deg,hsl(${h} 45% 32%),hsl(${(h + 50) % 360} 40% 18%))`;
-  const fit = g.cover && g.coverFit?.a ? ` data-css="${esc(fitStyle(g.coverFit))}"` : '';
+  // A cover moved and resized by hand keeps that look in the Portrait shape; other shapes fit it automatically.
+  const fit = g.cover && g.coverFit?.a && shapeNow() === 'portrait' ? ` data-css="${esc(fitStyle(g.coverFit))}"` : '';
   const pinLabel = g.mine ? 'Remove from My Games' : 'Add to My Games';
-  return `<div class="card" tabindex="0" role="button" data-id="${esc(g.id)}" aria-label="Play ${esc(g.name)}">
+  return `<div class="card g" tabindex="0" role="button" data-id="${esc(g.id)}" aria-label="Play ${esc(g.name)}">
     <div class="cover">
       <div class="ph" data-letter="${letter}" data-css="background:${bg}">${tint ? '' : letter}</div>
       ${src ? `<img alt="" draggable="false" loading="lazy" src="${esc(src)}" data-alt="${esc(JSON.stringify(rest))}"${fit}>` : ''}
+      <i class="hole" aria-hidden="true"></i><i class="sheen" aria-hidden="true"></i>
       <span class="play">Play</span>
       <button class="ico pin ${g.mine ? 'on' : ''}" data-act="mine" title="${pinLabel}" aria-label="${pinLabel}">${g.mine ? '✓' : '+'}</button>
       <button class="ico star ${g.favorite ? 'on' : ''}" data-act="fav" title="Favorite" aria-label="Toggle favorite">${g.favorite ? '★' : '☆'}</button>
@@ -283,24 +387,20 @@ function card(g) {
   </div>`;
 }
 
-const navBtn = ([k, l]) => `<button data-f="${esc(k)}" class="${k === filter ? 'on' : ''}">${esc(l)}</button>`;
+const navBtn = ([k, l, n]) => `<button data-f="${esc(k)}" class="${k === filter ? 'on' : ''}"${k === filter ? ' aria-current="page"' : ''}>`
+  + `<span class="l">${esc(l)}</span>${n ? `<span class="n">${n}</span>` : ''}</button>`;
 
+// One flat list with a count on each tab. Steam, Epic, PC games and Launchers only show once they have games;
+// your emulators always show, so a new one can be found.
 function renderNav() {
-  const hid = k => db.settings.hidden.includes(k);
-  const top = TOP_NAV.filter(([k]) => !hid(k)), src = SOURCE_NAV.filter(([k]) => !hid(k));
-  const emus = hid('emus') ? [] : db.emulators.map(e => ['emu:' + e.id, e.name]);
-  const keys = [...top, ...src, ...emus].map(([k]) => k);
+  const games = all(), hid = k => db.settings.hidden.includes(k);
+  const withCount = ([k, l]) => [k, l, games.filter(g => inTab(k, g)).length];
+  const top = TOP_NAV.filter(([k]) => !hid(k)).map(withCount);
+  const src = [...SOURCE_NAV.filter(([k]) => !hid(k)).map(withCount).filter(([k, , n]) => n || k === filter),
+               ...(hid('emus') ? [] : db.emulators.map(e => withCount(['emu:' + e.id, e.name])))];
+  const keys = [...top, ...src].map(([k]) => k);
   if (keys.length && !keys.includes(filter)) filter = keys[0]; // the current tab was hidden or removed
-  // A closed folder shows a dot when the open tab is inside it.
-  const folder = (id, label, items, open) => {
-    if (!items.length) return '';
-    const dot = !open && items.some(([k]) => k === filter) ? '<span class="dot" aria-hidden="true"></span>' : '';
-    return `<button class="folder" data-folder="${id}" aria-expanded="${open}"><span class="chev" aria-hidden="true">›</span>${label}${dot}</button>`
-      + (open ? `<div class="sub">${items.map(navBtn).join('')}</div>` : '');
-  };
-  $('#nav').innerHTML = top.map(navBtn).join('')
-    + folder('libOpen', 'Libraries', src, db.settings.libOpen)
-    + folder('emuOpen', 'Emulators', emus, db.settings.emuOpen);
+  $('#nav').innerHTML = top.map(navBtn).join('') + (src.length ? `<div class="navhead">Sources</div>${src.map(navBtn).join('')}` : '');
 }
 
 function render() {
@@ -313,6 +413,7 @@ function render() {
   grid.innerHTML = list.length ? list.map(card).join('') : `<p class="empty">${emptyText()}</p>`;
   applyCss(grid);
   if (focused) grid.querySelector(`.card[data-id="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+  updateArrows();
 }
 
 // A cover that fails to load falls back to the next image; wide banners are shown whole.
@@ -330,9 +431,12 @@ $('#grid').addEventListener('error', e => {
     clearTimeout(missingTimer); missingTimer = setTimeout(lookupCovers, 500);
   }
 }, true);
+// Art that is far from the cover's shape is shown whole instead of cropped. Discs are always filled.
 $('#grid').addEventListener('load', e => {
   const img = e.target;
-  if (img.tagName === 'IMG' && !img.dataset.css) img.classList.toggle('wide', img.naturalWidth > img.naturalHeight);
+  if (img.tagName !== 'IMG' || img.dataset.css) return;
+  const a = img.naturalWidth / img.naturalHeight, shape = shapeNow();
+  img.classList.toggle('wide', shape === 'portrait' ? a > 1 : shape !== 'disc' && Math.abs(a / boxAspect() - 1) > 0.4);
 }, true);
 
 /* ---------- arranging games by dragging ---------- */
@@ -389,9 +493,10 @@ function placeDragged() {
 // Scrolls the shelf while a game is held near its top or bottom edge.
 function autoScroll() {
   if (!drag?.started) return;
-  const grid = $('#grid'), r = grid.getBoundingClientRect(), edge = 70;
-  const speed = drag.y < r.top + edge ? -(r.top + edge - drag.y) / 4 : drag.y > r.bottom - edge ? (drag.y - (r.bottom - edge)) / 4 : 0;
-  if (speed) { grid.scrollTop += speed; placeDragged(); }
+  const grid = $('#grid'), r = grid.getBoundingClientRect(), edge = 70, row = viewNow() === 'row';
+  const [p, lo, hi] = row ? [drag.x, r.left, r.right] : [drag.y, r.top, r.bottom]; // the Row layout scrolls sideways
+  const speed = p < lo + edge ? -(lo + edge - p) / 4 : p > hi - edge ? (p - (hi - edge)) / 4 : 0;
+  if (speed) { if (row) grid.scrollLeft += speed; else grid.scrollTop += speed; placeDragged(); }
   requestAnimationFrame(autoScroll);
 }
 
@@ -536,7 +641,7 @@ const coverField = (path, from) => `<div class="fld"><span>Cover art</span>
     <p class="hint" data-artstatus aria-live="polite"></p>
     <div class="opts"></div>
   </div>
-  <span class="hint">Drag the image to move it and use the slider to resize it. The box shows what the cover will look like.</span></div>`;
+  <span class="hint">Drag the image to move it and use the slider to resize it. The box shows what the cover will look like.${shapeNow() === 'portrait' ? '' : ' Moving and resizing shows on the Portrait shape. Your current layout fits the image automatically.'}</span></div>`;
 
 const boxPath = box => box.parentElement.querySelector('[name=cover]');
 
@@ -710,21 +815,21 @@ async function runLookup() {
   for (const g of todo) {
     if (!db.settings.autoArt) break;
     if (!gameExists(g.id)) continue;
-    let found;
+    let art;
     try {
-      found = await api.scrapeCover(scrapeReq(g));
+      art = await api.scrapeCover(scrapeReq(g));
     } catch (e) {
       const msg = String(e);
       if (!msg.includes('API key')) { lookupProblem = msg; break; } // offline or the sites are down: try again next time
       if (!keyBad) toast(msg);
       keyBad = true;
-      found = null;
+      art = null;
     }
     if (!gameExists(g.id) || db.meta[g.id]?.cover) continue; // removed, or given art while we searched
     const m = metaOf(g.id);
-    if (!found) { m.scrapeTried = true; save(); continue; }
-    const info = await imageInfo(found.path).catch(() => null);
-    Object.assign(m, { cover: found.path, coverAuto: true, coverFrom: { title: found.title, source: found.source } });
+    if (!art) { m.scrapeTried = true; save(); continue; }
+    const info = await imageInfo(art.path).catch(() => null);
+    Object.assign(m, { cover: art.path, coverAuto: true, coverFrom: { title: art.title, source: art.source } });
     const fit = info && fitFor(info.a);
     if (fit) m.coverFit = fit; else delete m.coverFit;
     if (info?.color) m.coverBg = info.color; else delete m.coverBg;
@@ -752,18 +857,28 @@ function openSettings() {
   const s = db.settings;
   const sect = (id, title, body) =>
     `<details class="sect" data-sect="${id}" ${s.openSections.includes(id) ? 'open' : ''}><summary><span class="chev" aria-hidden="true">›</span>${title}</summary><div class="sect-body">${body}</div></details>`;
+  const seg = (key, list) => `<div class="seg">${list.map(([k, l]) => `<button data-set="${key}" data-v="${k}">${esc(l)}</button>`).join('')}</div>`;
   const themeBtns = dark => Object.entries(THEMES).filter(([, t]) => !!t.dark === !!dark).map(([id, t]) =>
     `<button class="theme" data-t="${id}" aria-pressed="${id === s.theme}"><span class="sw">${[t.v.bg, t.v.panel, t.v.text, t.v.accent].map(c => `<i data-css="background:${c}"></i>`).join('')}</span>${esc(t.name)}</button>`).join('');
   modal('Settings',
-    `${sect('size', 'Cover size', `<div class="fld"><span>Cover size: <b id="szv">${s.coverSize} px</b></span>
+    `${sect('covers', 'Covers', `<div class="fld"><span>Layout</span>${seg('view', VIEWS)}
+       <span class="hint">Row shows one line of covers that you scroll left and right. Discs shows each game as a disc.</span></div>
+     <div class="fld"><span>Shape</span>${seg('shape', SHAPES)}<span class="hint">Discs are always round.</span></div>
+     <div class="fld"><span>Corners</span>${seg('corners', CORNERS)}</div>
+     <div class="fld"><span>Cover size: <b id="szv">${s.coverSize} px</b></span>
        <input type="range" name="size" min="110" max="320" step="10" value="${s.coverSize}" aria-label="Cover size"></div>
+     <label class="chk"><input type="checkbox" data-opt="showNames" ${s.showNames !== false ? 'checked' : ''}>Show names under covers</label>
      <button data-reset>Reset cover size</button>`)}
      ${sect('hover', 'Hover animation', `<p class="hint">Point at a preview to try it.</p>
      <div class="fxs">${HOVER_FX.map(([k, l]) => `<button class="fx" data-fx="${k}" aria-pressed="${k === s.hoverFx}"><div class="demo-wrap" data-hover="${k}"><div class="card demo"><div class="cover"><div class="ph" data-css="background:linear-gradient(160deg,var(--accent),var(--raise))">${esc(l[0])}</div></div></div></div>${esc(l)}</button>`).join('')}</div>
      <div class="fld"><span>Speed</span><div class="speeds">${FX_SPEEDS.map(([k, l]) => `<button data-speed="${k}" aria-pressed="${k === s.fxSpeed}">${l}</button>`).join('')}</div></div>`)}
-     ${sect('theme', 'Theme', `<div class="fld"><span>Dark</span><div class="themes">${themeBtns(1)}</div></div>
+     ${sect('theme', 'Theme', `<div class="fld"><span>Your color</span>
+       <div class="custom"><button class="theme" data-t="custom"><span class="sw"><i></i><i></i><i></i><i></i></span>Your color</button>
+         <div class="custom-ctl"><input type="color" data-custom value="${validColor(s.customColor)}" aria-label="Main color">${seg('customMode', [['dark', 'Dark'], ['light', 'Light']])}</div></div>
+       <span class="hint">Pick any color. The rest of the theme, including the accent color, is made to match it.</span></div>
+     <div class="fld"><span>Dark</span><div class="themes">${themeBtns(1)}</div></div>
      <div class="fld"><span>Light</span><div class="themes">${themeBtns(0)}</div></div>`)}
-     ${sect('sidebar', 'Sidebar', `<p class="hint">Choose what shows in the sidebar.</p>
+     ${sect('sidebar', 'Sidebar', `<p class="hint">Choose what shows in the sidebar. Steam, Epic Games, PC games and Launchers only show once they have games.</p>
      <div class="cols">${SIDEBAR_OPTS.map(([k, l]) => `<label class="chk"><input type="checkbox" data-show="${k}" ${s.hidden.includes(k) ? '' : 'checked'}>${esc(l)}</label>`).join('')}</div>`)}
      ${sect('startup', 'Startup', `<label class="chk"><input type="checkbox" data-autostart disabled>Start Larp Launcher when you sign in to Windows</label>`)}
      ${sect('topbar', 'Top bar', `<label class="chk"><input type="checkbox" data-opt="autoHideBar" ${s.autoHideBar ? 'checked' : ''}>Hide the top bar until you point at the top of the window</label>`)}
@@ -774,6 +889,12 @@ function openSettings() {
      <p class="hint">Adds covers for many more games, including console games. Get a free key at steamgriddb.com: sign in, then open Preferences and API.</p>
      <button data-rescan>Look for missing art now</button>`)}`, null);
   const m = $('#modal');
+  syncSettingsUi();
+  const color = m.querySelector('[data-custom]');
+  color.oninput = () => {
+    s.customColor = color.value; s.customMode = isDarkColor(color.value) ? 'dark' : 'light'; s.theme = 'custom';
+    applySettings(); save();
+  };
   const auto = m.querySelector('[data-autostart]');
   api.autostartGet().then(on => { auto.checked = on; auto.disabled = false; }).catch(() => {});
   auto.onchange = async () => {
@@ -800,8 +921,7 @@ function openSettings() {
     m.querySelectorAll('[data-speed]').forEach(x => x.setAttribute('aria-pressed', x === b));
   });
   m.querySelectorAll('[data-t]').forEach(b => b.onclick = () => {
-    s.theme = b.dataset.t; applyTheme(s.theme); save();
-    m.querySelectorAll('[data-t]').forEach(x => x.setAttribute('aria-pressed', x === b));
+    s.theme = b.dataset.t; applyTheme(s.theme); syncSettingsUi(); save();
   });
   m.querySelectorAll('[data-show]').forEach(c => c.onchange = () => {
     const k = c.dataset.show;
@@ -924,7 +1044,11 @@ function addRoms() {
       const have = new Set(db.games.map(g => (g.path || '').toLowerCase()));
       const fresh = files.filter(p => !have.has(p.toLowerCase()));
       const consoles = await api.detectConsoles(fresh).catch(() => []);
-      fresh.forEach((p, i) => db.games.push({ id: uid(), type: 'rom', name: cleanRomName(p), path: p, emulatorId, ...(consoles[i] ? { system: consoles[i] } : {}) }));
+      fresh.forEach((p, i) => {
+        const id = uid();
+        db.games.push({ id, type: 'rom', name: cleanRomName(p), path: p, emulatorId, ...(consoles[i] ? { system: consoles[i] } : {}) });
+        metaOf(id).mine = true; // games you add yourself go in My Games
+      });
       save(); render(); lookupCovers();
       const skipped = files.length - fresh.length;
       toast(`Added ${plural(fresh.length, 'game')}` + (skipped ? `. ${plural(skipped, 'file')} already on your shelf.` : ''));
@@ -1058,8 +1182,6 @@ async function runScan(emus, announce) {
 /* ---------- events ---------- */
 
 $('#nav').addEventListener('click', e => {
-  const f = e.target.closest('[data-folder]');
-  if (f) { const k = f.dataset.folder; db.settings[k] = !db.settings[k]; save(); render(); return; }
   const b = e.target.closest('[data-f]');
   if (b) { filter = b.dataset.f; render(); }
 });
@@ -1087,10 +1209,32 @@ $('#grid').addEventListener('click', e => {
 $('#grid').addEventListener('keydown', e => {
   if (!e.target.classList.contains('card')) return;
   if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.target.click(); return; }
-  // Alt + arrow keys move the focused game
-  const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -gridColumns(), ArrowDown: gridColumns() }[e.key];
-  if (e.altKey && step) { e.preventDefault(); moveGame(e.target.dataset.id, step); }
+  // Arrow keys go from game to game; Alt + arrow keys move the focused game. The Row layout only goes sideways.
+  const cols = viewNow() === 'row' ? 0 : gridColumns();
+  const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -cols, ArrowDown: cols }[e.key];
+  if (!step) return;
+  e.preventDefault();
+  if (e.altKey) return moveGame(e.target.dataset.id, step);
+  const cards = [...$('#grid').querySelectorAll('.card')], i = cards.indexOf(e.target);
+  const next = cards[Math.max(0, Math.min(cards.length - 1, i + step))];
+  next?.focus(); next?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 });
+
+// The Row layout: the mouse wheel and the arrow buttons scroll left and right.
+function updateArrows() {
+  const g = $('#grid'), row = viewNow() === 'row';
+  $('#prev').hidden = !row || g.scrollLeft <= 2;
+  $('#next').hidden = !row || g.scrollLeft + g.clientWidth >= g.scrollWidth - 2;
+}
+$('#grid').addEventListener('wheel', e => {
+  if (viewNow() !== 'row' || e.ctrlKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+  e.preventDefault();
+  $('#grid').scrollLeft += e.deltaY;
+}, { passive: false });
+$('#grid').addEventListener('scroll', updateArrows);
+window.addEventListener('resize', updateArrows);
+$('#prev').onclick = () => $('#grid').scrollBy({ left: -$('#grid').clientWidth * 0.8, behavior: 'smooth' });
+$('#next').onclick = () => $('#grid').scrollBy({ left: $('#grid').clientWidth * 0.8, behavior: 'smooth' });
 $('#sortAz').onclick = () => { delete db.order[filter]; save(); render(); toast('Sorted A–Z'); };
 document.addEventListener('keydown', e => {
   const modalOpen = !$('#modal').hidden;

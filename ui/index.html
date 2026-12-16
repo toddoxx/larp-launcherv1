@@ -12,22 +12,30 @@ aside{background:var(--panel);border-right:1px solid var(--line);padding:20px 12
 .mark .m1{fill:var(--mute);opacity:.45}.mark .m2{fill:var(--mute);opacity:.7}.mark .m3{fill:var(--mute)}.mark .m4{fill:var(--text)}
 .brand{display:flex;align-items:center;gap:9px;white-space:nowrap;font:700 21px "Segoe UI Variable Display","Segoe UI",sans-serif;letter-spacing:-.03em;padding:0 10px 18px}
 nav{display:grid;gap:2px}
-nav button{text-align:left;background:none;border:0;border-radius:6px;padding:8px 10px;color:var(--mute);font:inherit;cursor:pointer}
+nav button{display:flex;align-items:center;gap:8px;text-align:left;background:none;border:0;border-radius:6px;padding:8px 10px;color:var(--mute);font:inherit;cursor:pointer;min-width:0}
 nav button:hover{color:var(--text)}
 nav button.on{background:var(--raise);color:var(--text)}
-nav .folder{display:flex;align-items:center;gap:6px}
-nav .chev{display:inline-block;width:12px;transition:transform .15s}
-nav .folder[aria-expanded=true] .chev{transform:rotate(90deg)}
-nav .dot{width:6px;height:6px;border-radius:50%;background:var(--accent);margin-left:auto}
-nav .sub{display:grid;gap:2px;margin-left:14px;padding-left:6px;border-left:1px solid var(--line)}
+nav .l{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+nav .n{margin-left:auto;font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
+nav .navhead{padding:18px 10px 6px;font-size:12px;font-weight:600;color:var(--mute)}
 main{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0}
 .reveal{display:none}
 body.autohide .reveal{display:block;position:absolute;top:0;left:0;right:0;height:16px;z-index:4}
 body.autohide .reveal::after{content:'';position:absolute;top:5px;left:50%;width:44px;height:4px;margin-left:-22px;border-radius:2px;background:var(--line)}
 body.autohide header{position:absolute;top:0;left:0;right:0;z-index:5;background:var(--panel);box-shadow:0 10px 28px rgba(0,0,0,.28);transform:translateY(-100%);transition:transform .18s ease}
 body.autohide .reveal:hover+header,body.autohide header:hover,body.autohide header:focus-within,body.autohide header.keep{transform:none}
-header{display:flex;gap:8px;padding:16px 20px;border-bottom:1px solid var(--line)}
-header input{flex:1;min-width:0}
+header{display:flex;flex-wrap:wrap;gap:8px;padding:16px 20px;border-bottom:1px solid var(--line)}
+header input{flex:1;min-width:140px}
+header .views{display:flex}
+header .views button{display:grid;place-items:center;padding:0 10px;border-radius:0;margin-left:-1px}
+header .views button:first-child{border-radius:6px 0 0 6px;margin-left:0}
+header .views button:last-child{border-radius:0 6px 6px 0}
+header .views svg{width:18px;height:18px;fill:currentColor}
+header .views button[aria-pressed=true],.seg button[aria-pressed=true]{border-color:var(--accent);color:var(--text);position:relative}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.custom{display:grid;grid-template-columns:110px 1fr;gap:10px;align-items:center}
+.custom-ctl{display:grid;gap:8px}
+input[type=color]{width:100%;height:38px;padding:3px;cursor:pointer}
 #grid{flex:1;min-height:0;overflow:auto;padding:24px 20px;display:grid;grid-template-columns:repeat(auto-fill,var(--cover-w,170px));justify-content:center;gap:22px 16px;align-content:start}
 .empty{grid-column:1/-1;justify-self:center;text-align:center;color:var(--mute);max-width:46ch;line-height:1.6}
 .card{position:relative;cursor:pointer;border-radius:8px;outline-offset:4px;user-select:none}
@@ -57,6 +65,34 @@ body.dragging .card .ico,body.dragging .card .play{opacity:0!important}
 @keyframes fx-float{0%,100%{transform:translateY(-4px)}50%{transform:translateY(-11px)}}
 body.dragging .card .cover{transform:none!important;box-shadow:none!important;animation:none!important}
 body.dragging .card .cover::after{opacity:0!important}
+/* Cover shape, corners and layout, picked in Settings. Shelf cards carry the class g; the previews in Settings don't. */
+.g .cover{aspect-ratio:var(--cover-ar,2/3);border-radius:var(--cover-r,8px)}
+body.nonames .g :is(.t,.s){display:none}
+.g :is(.hole,.sheen){display:none}
+/* Row: one line of covers that scrolls sideways */
+body[data-view=row] #grid{display:flex;align-items:center;justify-content:safe center;overflow-x:auto;overflow-y:hidden;padding:24px 64px;gap:22px;scroll-snap-type:x proximity;scroll-padding:0 64px}
+body[data-view=row] #grid>.card{flex:0 0 var(--cover-w);scroll-snap-align:start}
+body[data-view=row] #grid>.empty{margin:auto}
+.scrollbtn{position:absolute;top:50%;z-index:3;width:42px;height:72px;margin-top:-36px;border:1px solid var(--line);border-radius:10px;background:color-mix(in srgb,var(--panel) 88%,transparent);color:var(--text);font-size:30px;line-height:1;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+.scrollbtn:hover{border-color:var(--mute)}
+.scrollbtn[hidden]{display:none}
+#prev{left:10px}#next{right:10px}
+/* Discs: each game is a disc with its art printed on it, on top of a little stack */
+body[data-view=discs] .g .cover{border-radius:50%;box-shadow:0 4px 0 -1px color-mix(in srgb,var(--text) 22%,var(--bg)),0 8px 0 -2px color-mix(in srgb,var(--text) 12%,var(--bg))}
+body[data-view=discs] .g :is(.hole,.sheen){display:block}
+.hole{position:absolute;z-index:1;left:50%;top:50%;width:24%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:var(--bg);pointer-events:none;box-shadow:0 0 0 5px rgba(255,255,255,.3),0 0 0 6px rgba(0,0,0,.3),inset 0 2px 4px rgba(0,0,0,.5)}
+.sheen{position:absolute;inset:0;z-index:1;border-radius:50%;pointer-events:none;box-shadow:inset 0 0 0 2px rgba(255,255,255,.14);background:conic-gradient(from 20deg,transparent 0 6%,rgba(255,255,255,.22) 12%,transparent 20% 50%,rgba(255,255,255,.16) 60%,transparent 68%)}
+body[data-view=discs] .g .cover img{object-fit:cover}
+body[data-view=discs] .card.g:hover .cover img{animation:disc-spin 9s linear infinite}
+@keyframes disc-spin{to{transform:rotate(360deg)}}
+body[data-view=discs] .g .ph{place-items:start center;padding-top:9%;font-size:40px}
+body[data-view=discs] .g .play{left:50%;right:auto;top:50%;bottom:auto;padding:8px 16px;border-radius:999px;transform:translate(-50%,-50%) scale(.85)}
+body[data-view=discs] .card.g:is(:hover,:focus-visible) .play{transform:translate(-50%,-50%)}
+body[data-view=discs] .g .more{left:15%;top:15%}
+body[data-view=discs] .g .star{right:15%;top:15%}
+body[data-view=discs] .g .pin{right:auto;left:50%;top:4px;margin-left:-14px}
+body[data-view=discs] .g .t{margin-top:14px;text-align:center}
+body[data-view=discs] .g .s{justify-content:center;gap:8px}
 /* Previews in Settings */
 .fxs{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
 .box .fx{display:grid;justify-items:center;gap:8px;padding:12px 6px 8px;border:2px solid var(--line);background:var(--raise);border-radius:8px}
@@ -165,8 +201,15 @@ input[type=range]{padding:0;border:0;background:none;accent-color:var(--accent)}
     <button id="addLauncher">Add launcher</button>
     <button id="emus">Emulators</button>
     <button id="sortAz" hidden title="Undo your arrangement of this tab">Sort A–Z</button>
+    <div class="views" role="group" aria-label="Layout">
+      <button data-set="view" data-v="grid" title="Grid" aria-label="Grid"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="2" width="7" height="7" rx="1.5"/><rect x="11" y="2" width="7" height="7" rx="1.5"/><rect x="2" y="11" width="7" height="7" rx="1.5"/><rect x="11" y="11" width="7" height="7" rx="1.5"/></svg></button>
+      <button data-set="view" data-v="row" title="Row" aria-label="Row"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="0" y="5" width="4" height="10" rx="1"/><rect x="6" y="3" width="8" height="14" rx="1.5"/><rect x="16" y="5" width="4" height="10" rx="1"/></svg></button>
+      <button data-set="view" data-v="discs" title="Discs" aria-label="Discs"><svg viewBox="0 0 20 20" aria-hidden="true"><path fill-rule="evenodd" d="M10 1a9 9 0 1 1 0 18a9 9 0 0 1 0-18zm0 6.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 0 0 0-5z"/></svg></button>
+    </div>
   </header>
   <div id="grid" data-hover="grow"></div>
+  <button id="prev" class="scrollbtn" hidden aria-label="Scroll left">‹</button>
+  <button id="next" class="scrollbtn" hidden aria-label="Scroll right">›</button>
 </main>
 <div id="modal" hidden></div>
 <div id="toast" hidden></div>

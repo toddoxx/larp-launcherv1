@@ -795,6 +795,7 @@ const EDITIONS: [&str; 20] = [
 
 // A key for comparing titles that ignores case, punctuation, "the", edition names and roman numerals,
 // so "The Witcher III: Wild Hunt - Game of the Year Edition™" and "Witcher 3 Wild Hunt" match.
+// Numerals go up to IX: X is left alone, since it is often part of a name (Mega Man X).
 fn title_key(s: &str) -> String {
     let lower = clean_title(s).to_lowercase();
     let mut words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
@@ -816,7 +817,7 @@ fn title_key(s: &str) -> String {
             "vii" => "7",
             "viii" => "8",
             "ix" => "9",
-            "x" => "10",
+            // "x" stays a letter: "Mega Man X" is not "Mega Man 10".
             w => w,
         })
         .collect()
