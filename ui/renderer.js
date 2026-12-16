@@ -710,21 +710,21 @@ async function runLookup() {
   for (const g of todo) {
     if (!db.settings.autoArt) break;
     if (!gameExists(g.id)) continue;
-    let found;
+    let art;
     try {
-      found = await api.scrapeCover(scrapeReq(g));
+      art = await api.scrapeCover(scrapeReq(g));
     } catch (e) {
       const msg = String(e);
       if (!msg.includes('API key')) { lookupProblem = msg; break; } // offline or the sites are down: try again next time
       if (!keyBad) toast(msg);
       keyBad = true;
-      found = null;
+      art = null;
     }
     if (!gameExists(g.id) || db.meta[g.id]?.cover) continue; // removed, or given art while we searched
     const m = metaOf(g.id);
-    if (!found) { m.scrapeTried = true; save(); continue; }
-    const info = await imageInfo(found.path).catch(() => null);
-    Object.assign(m, { cover: found.path, coverAuto: true, coverFrom: { title: found.title, source: found.source } });
+    if (!art) { m.scrapeTried = true; save(); continue; }
+    const info = await imageInfo(art.path).catch(() => null);
+    Object.assign(m, { cover: art.path, coverAuto: true, coverFrom: { title: art.title, source: art.source } });
     const fit = info && fitFor(info.a);
     if (fit) m.coverFit = fit; else delete m.coverFit;
     if (info?.color) m.coverBg = info.color; else delete m.coverBg;
@@ -924,7 +924,11 @@ function addRoms() {
       const have = new Set(db.games.map(g => (g.path || '').toLowerCase()));
       const fresh = files.filter(p => !have.has(p.toLowerCase()));
       const consoles = await api.detectConsoles(fresh).catch(() => []);
-      fresh.forEach((p, i) => db.games.push({ id: uid(), type: 'rom', name: cleanRomName(p), path: p, emulatorId, ...(consoles[i] ? { system: consoles[i] } : {}) }));
+      fresh.forEach((p, i) => {
+        const id = uid();
+        db.games.push({ id, type: 'rom', name: cleanRomName(p), path: p, emulatorId, ...(consoles[i] ? { system: consoles[i] } : {}) });
+        metaOf(id).mine = true; // games you add yourself go in My Games
+      });
       save(); render(); lookupCovers();
       const skipped = files.length - fresh.length;
       toast(`Added ${plural(fresh.length, 'game')}` + (skipped ? `. ${plural(skipped, 'file')} already on your shelf.` : ''));
