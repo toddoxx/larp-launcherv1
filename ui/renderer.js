@@ -3,6 +3,11 @@
 /* ---------- helpers ---------- */
 
 const $ = s => document.querySelector(s);
+// Mac or Windows: decides a few words (PC or Mac, Alt or Option) and which files the pickers offer.
+const MAC = /Mac/i.test(navigator.platform || navigator.userAgent);
+const PC = MAC ? 'Mac' : 'PC';
+const ALT = MAC ? 'Option' : 'Alt';
+const OS_NAME = MAC ? 'your Mac' : 'Windows';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // The app's security rules block style="" attributes, so styles are written to data-css and applied here.
 const applyCss = root => root.querySelectorAll('[data-css]').forEach(e => { e.style.cssText = e.dataset.css; });
@@ -40,7 +45,7 @@ function toast(msg) {
 const IMAGE_EXTS = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'];
 const IMG = new RegExp(`\\.(${IMAGE_EXTS.join('|')})$`, 'i');
 const FILTERS = {
-  exe: [{ name: 'Programs', extensions: ['exe', 'bat', 'cmd', 'lnk', 'url'] }],
+  exe: MAC ? [{ name: 'Apps', extensions: ['app', 'command', 'sh'] }] : [{ name: 'Programs', extensions: ['exe', 'bat', 'cmd', 'lnk', 'url'] }],
   img: [{ name: 'Images', extensions: IMAGE_EXTS }],
   any: [{ name: 'All files', extensions: ['*'] }]
 };
@@ -52,7 +57,7 @@ const PRESETS = {
   'RPCS3': '"{rom}"',
   'Ryujinx': '"{rom}"',
   'Cemu': '-g "{rom}"',
-  'RetroArch': '-L "cores\\<core>.dll" "{rom}"'
+  'RetroArch': MAC ? '-L "<cores folder>/<core>_libretro.dylib" "{rom}"' : '-L "cores\\<core>.dll" "{rom}"'
 };
 // Console names as libretro's box-art collection spells them.
 const SYSTEMS = [
@@ -153,7 +158,7 @@ const CORNERS = [['sharp', 'Sharp', '2px'], ['rounded', 'Rounded', '8px'], ['rou
 const DEFAULTS = { hoverFx: 'grow', fxSpeed: 'normal', coverSize: 170, theme: 'midnight', hidden: [], autoHideBar: true, snap: true, autoArt: true, sgdbKey: '', openSections: ['covers'],
                    view: 'grid', shape: 'portrait', corners: 'rounded', showNames: true, customColor: '#2f4f8f', customMode: '' };
 const TOP_NAV = [['mine', 'My Games'], ['all', 'All games'], ['fav', 'Favorites'], ['recent', 'Recently played']];
-const SOURCE_NAV = [['steam', 'Steam'], ['epic', 'Epic Games'], ['pc', 'PC games'], ['app', 'Launchers']];
+const SOURCE_NAV = [['steam', 'Steam'], ['epic', 'Epic Games'], ['pc', `${PC} games`], ['app', 'Launchers']];
 const SIDEBAR_OPTS = [...TOP_NAV, ...SOURCE_NAV, ['emus', 'Emulators']];
 const STEAM_CDN = (appid, file) => `https://cdn.cloudflare.steamstatic.com/steam/apps/${appid}/${file}`;
 
@@ -312,7 +317,7 @@ document.addEventListener('pointermove', e => {
 const all = () => [...steam, ...db.games].map(g => ({ ...g, ...(db.meta[g.id] || {}) }));
 const emuOf = g => db.emulators.find(e => e.id === g.emulatorId);
 function sourceLabel(g) {
-  const fixed = { steam: 'Steam', epic: 'Epic Games', app: 'Launcher', exe: 'PC' }[g.type];
+  const fixed = { steam: 'Steam', epic: 'Epic Games', app: 'Launcher', exe: PC }[g.type];
   if (fixed) return fixed;
   const emu = emuOf(g);
   if (!emu) return 'Emulator';
@@ -348,7 +353,7 @@ function emptyText() {
     recent: 'Games you start from Larp Launcher show up here.',
     steam: 'No installed Steam games found. Games show up here once Steam has finished installing them.',
     epic: 'No installed Epic games found. Games show up here once the Epic Games Launcher has installed them.',
-    pc: 'No PC games yet. Use Add PC game at the top of the window.',
+    pc: `No ${PC} games yet. Use Add ${PC} game at the top of the window.`,
     app: 'No launchers yet. Use Add launcher at the top of the window.'
   }[filter] || 'No games yet. Steam and Epic games show up automatically once installed. Add others from the top of the window.';
 }
@@ -878,12 +883,12 @@ function openSettings() {
        <span class="hint">Pick any color. The rest of the theme, including the accent color, is made to match it.</span></div>
      <div class="fld"><span>Dark</span><div class="themes">${themeBtns(1)}</div></div>
      <div class="fld"><span>Light</span><div class="themes">${themeBtns(0)}</div></div>`)}
-     ${sect('sidebar', 'Sidebar', `<p class="hint">Choose what shows in the sidebar. Steam, Epic Games, PC games and Launchers only show once they have games.</p>
+     ${sect('sidebar', 'Sidebar', `<p class="hint">Choose what shows in the sidebar. Steam, Epic Games, ${PC} games and Launchers only show once they have games.</p>
      <div class="cols">${SIDEBAR_OPTS.map(([k, l]) => `<label class="chk"><input type="checkbox" data-show="${k}" ${s.hidden.includes(k) ? '' : 'checked'}>${esc(l)}</label>`).join('')}</div>`)}
-     ${sect('startup', 'Startup', `<label class="chk"><input type="checkbox" data-autostart disabled>Start Larp Launcher when you sign in to Windows</label>`)}
+     ${sect('startup', 'Startup', `<label class="chk"><input type="checkbox" data-autostart disabled>Start Larp Launcher when you sign in to ${OS_NAME}</label>`)}
      ${sect('topbar', 'Top bar', `<label class="chk"><input type="checkbox" data-opt="autoHideBar" ${s.autoHideBar ? 'checked' : ''}>Hide the top bar until you point at the top of the window</label>`)}
      ${sect('art', 'Cover art', `<label class="chk"><input type="checkbox" data-opt="snap" ${s.snap ? 'checked' : ''}>Snap images to the center and edges while moving them</label>
-     <p class="hint">Hold Alt while dragging to place an image freely.</p>
+     <p class="hint">Hold ${ALT} while dragging to place an image freely.</p>
      <label class="chk"><input type="checkbox" data-opt="autoArt" ${s.autoArt ? 'checked' : ''}>Find cover art online for games that don't have any</label>
      <label>SteamGridDB API key (optional)<input name="sgdb" type="password" autocomplete="off" value="${esc(s.sgdbKey)}" placeholder="Paste your key"></label>
      <p class="hint">Adds covers for many more games, including console games. Get a free key at steamgriddb.com: sign in, then open Preferences and API.</p>
@@ -898,7 +903,7 @@ function openSettings() {
   const auto = m.querySelector('[data-autostart]');
   api.autostartGet().then(on => { auto.checked = on; auto.disabled = false; }).catch(() => {});
   auto.onchange = async () => {
-    try { await api.autostartSet(auto.checked); toast(auto.checked ? 'Larp Launcher will start when you sign in to Windows' : 'Larp Launcher will no longer start with Windows'); }
+    try { await api.autostartSet(auto.checked); toast(auto.checked ? `Larp Launcher will start when you sign in to ${OS_NAME}` : `Larp Launcher will no longer start when you sign in to ${OS_NAME}`); }
     catch (e) { auto.checked = !auto.checked; toast('Could not change this: ' + e); }
   };
   // Each category is a folder; the ones left open stay open next time.
@@ -957,9 +962,9 @@ function editGame(g) {
   const isNew = !g.id, rom = g.type === 'rom';
   const target = isNew ? { type: 'exe' } : db.games.find(x => x.id === g.id);
   if (!target) return;
-  modal(isNew ? 'Add PC game' : 'Edit game',
+  modal(isNew ? `Add ${PC} game` : 'Edit game',
     `<label>Name<input name="name" value="${esc(g.name)}"></label>
-     ${fileRow(rom ? 'Game file' : 'Program or link', 'path', g.path, rom ? 'any' : 'exe')}
+     ${fileRow(rom ? 'Game file' : MAC ? 'App or program' : 'Program or link', 'path', g.path, rom ? 'any' : 'exe')}
      ${rom ? `<label>Emulator<select name="emulatorId">${db.emulators.map(e => `<option value="${esc(e.id)}" ${e.id === g.emulatorId ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select></label>`
            : `<label>Launch options (optional)<input name="args" value="${esc(g.args)}"></label>`}
      ${rom ? `<label>Console<select name="system"><option value="">Automatic</option>${SYSTEMS.map(([v, l]) => `<option value="${esc(v)}" ${v === g.system ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>` : ''}
@@ -1063,11 +1068,12 @@ async function addLauncher() {
   let found = [];
   try { found = await api.detectLaunchers(); } catch {}
   const STORE_MC = 'Minecraft Launcher (Microsoft Store version)';
-  const opts = [...found, { name: STORE_MC, target: 'shell:AppsFolder\\Microsoft.4297127D64EC6_8wekyb3d8bbwe!Minecraft' }];
+  // Windows can't list Microsoft Store apps, so the Store version of the Minecraft Launcher is always offered there.
+  const opts = MAC ? found : [...found, { name: STORE_MC, target: 'shell:AppsFolder\\Microsoft.4297127D64EC6_8wekyb3d8bbwe!Minecraft' }];
   modal('Add launcher',
-    '<p class="hint">Launchers found on this PC. Pick the ones you want on your shelf.</p>'
+    `<p class="hint">${opts.length ? `Launchers found on this ${PC}. Pick the ones you want on your shelf.` : `No launchers found on this ${PC}.`}</p>`
     + opts.map((o, i) => `<label class="chk"><input type="checkbox" data-i="${i}">${esc(o.name)}</label>`).join('')
-    + '<p class="hint">Not listed? Use Add PC game and choose the launcher program.</p>',
+    + `<p class="hint">Not listed? Use Add ${PC} game and choose the launcher ${MAC ? 'app' : 'program'}.</p>`,
     m => {
       const chosen = [...m.querySelectorAll('[data-i]:checked')].map(c => opts[+c.dataset.i]);
       if (!chosen.length) { toast('Pick at least one launcher'); return false; }
@@ -1190,6 +1196,7 @@ $('#q').addEventListener('input', e => {
   $('header').classList.toggle('keep', !!q); // keep the bar open while a search is active
   render();
 });
+$('#addGame').textContent = `Add ${PC} game`;
 $('#addGame').onclick = () => editGame({ type: 'exe' });
 $('#addRoms').onclick = addRoms;
 $('#addLauncher').onclick = addLauncher;

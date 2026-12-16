@@ -1,10 +1,11 @@
+# Test build for Windows and Mac. Runs on every push to main, or from the Actions tab.
 name: Test build
 on:
   push:
     branches: [main]
   workflow_dispatch:
 jobs:
-  build:
+  windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -12,9 +13,43 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-      - name: Build
-        run: npx --yes @tauri-apps/cli@2 build --no-bundle
+      - name: Build the app and installer
+        run: npx --yes @tauri-apps/cli@2 build --bundles nsis
       - uses: actions/upload-artifact@v4
         with:
-          name: Larp-Launcher
-          path: src-tauri/target/release/larp-launcher.exe
+          name: Larp-Launcher-Windows
+          path: |
+            src-tauri/target/release/larp-launcher.exe
+            src-tauri/target/release/bundle/nsis/*-setup.exe
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Check the code
+        working-directory: src-tauri
+        run: cargo clippy
+      - name: Build (Apple silicon and Intel in one app)
+        run: npx --yes @tauri-apps/cli@2 build --target universal-apple-darwin --bundles app,dmg
+      - name: Make the Mac installer (.pkg)
+        run: |
+          v=$(perl -ne 'print $1 if /"version": "([^"]*)"/' src-tauri/tauri.conf.json)
+          mkdir -p pkgroot
+          cp -R "src-tauri/target/universal-apple-darwin/release/bundle/macos/Larp Launcher.app" pkgroot/
+          # Always install into Applications, even if a copy of the app is somewhere else.
+          pkgbuild --analyze --root pkgroot component.plist
+          plutil -replace 0.BundleIsRelocatable -bool NO component.plist
+          mkdir -p installer
+          pkgbuild --root pkgroot --component-plist component.plist --install-location /Applications \
+            --identifier local.shelf.larplauncher --version "$v" "installer/Larp Launcher.pkg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Larp-Launcher-Mac
+          path: |
+            src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            installer/*.pkg
