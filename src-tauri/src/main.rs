@@ -28,6 +28,12 @@ fn path_str(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
 
+// The user's home folder (Mac and Linux).
+#[cfg(not(windows))]
+fn home() -> PathBuf {
+    PathBuf::from(std::env::var("HOME").unwrap_or_default())
+}
+
 fn existing(p: PathBuf) -> Option<String> {
     p.is_file().then(|| path_str(&p))
 }
@@ -130,8 +136,17 @@ fn steam_root() -> PathBuf {
                 return PathBuf::from(p.replace('/', "\\"));
             }
         }
+        PathBuf::from(r"C:\Program Files (x86)\Steam")
     }
-    PathBuf::from(r"C:\Program Files (x86)\Steam")
+    // On a Mac, Steam keeps its games list and art in the user's Application Support folder.
+    #[cfg(target_os = "macos")]
+    {
+        home().join("Library").join("Application Support").join("Steam")
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        home().join(".steam").join("steam")
+    }
 }
 
 // Minimal reader for Valve's key/value text format: every value that follows `"key"`.
@@ -230,10 +245,11 @@ fn scan_steam() -> Vec<Detected> {
 }
 
 fn epic_data_dir() -> PathBuf {
-    PathBuf::from(std::env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".into()))
-        .join("Epic")
-        .join("EpicGamesLauncher")
-        .join("Data")
+    #[cfg(windows)]
+    let base = PathBuf::from(std::env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".into()));
+    #[cfg(not(windows))]
+    let base = home().join("Library").join("Application Support"); // where the Mac Epic Games Launcher keeps it
+    base.join("Epic").join("EpicGamesLauncher").join("Data")
 }
 
 // The Epic Games Launcher keeps one manifest per installed item.
@@ -299,6 +315,33 @@ struct Found {
 
 #[tauri::command]
 async fn detect_launchers() -> Vec<Found> {
+    #[cfg(not(windows))]
+    {
+        // Mac apps live in /Applications, or in the Applications folder in the user's home folder.
+        let list = [
+            ("Steam", "Steam.app"),
+            ("Epic Games Launcher", "Epic Games Launcher.app"),
+            ("Minecraft Launcher", "Minecraft.app"),
+            ("GOG Galaxy", "GOG Galaxy.app"),
+            ("EA app", "EA app.app"),
+            ("Ubisoft Connect", "Ubisoft Connect.app"),
+            ("Battle.net", "Battle.net.app"),
+        ];
+        let dirs = [PathBuf::from("/Applications"), home().join("Applications")];
+        let mut out: Vec<Found> = vec![];
+        for (name, app) in list {
+            if let Some(p) = dirs.iter().map(|d| d.join(app)).find(|p| p.exists()) {
+                out.push(Found { name, target: path_str(&p) });
+            }
+        }
+        out
+    }
+    #[cfg(windows)]
+    detect_launchers_windows()
+}
+
+#[cfg(windows)]
+fn detect_launchers_windows() -> Vec<Found> {
     let pf = std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into());
     let pf86 = std::env::var("ProgramFiles(x86)").unwrap_or_else(|_| r"C:\Program Files (x86)".into());
     let list = [
@@ -333,6 +376,24 @@ const RUN_NAME: &str = "Larp Launcher";
 #[cfg(windows)]
 const OLD_RUN_NAME: &str = "Larp Shelf"; // the app's earlier name
 
+// On a Mac, a small file in ~/Library/LaunchAgents asks macOS to start the app when you sign in.
+#[cfg(target_os = "macos")]
+fn login_item() -> PathBuf {
+    home().join("Library").join("LaunchAgents").join("local.shelf.larplauncher.plist")
+}
+
+// The .app bundle the running program is inside, so the login item opens the app the normal way.
+#[cfg(target_os = "macos")]
+fn app_bundle() -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    Ok(exe.ancestors().find(|p| p.extension().is_some_and(|x| x == "app")).map(Path::to_path_buf).unwrap_or(exe))
+}
+
+#[cfg(target_os = "macos")]
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
 #[tauri::command]
 fn autostart_get() -> bool {
     #[cfg(windows)]
@@ -343,7 +404,11 @@ fn autostart_get() -> bool {
             .map(|k| [RUN_NAME, OLD_RUN_NAME].iter().any(|n| k.get_value::<String, _>(n).is_ok()))
             .unwrap_or(false)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        login_item().is_file()
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     false
 }
 
@@ -365,10 +430,36 @@ fn autostart_set(on: bool) -> Result<(), String> {
             }
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        let file = login_item();
+        if !on {
+            return match fs::remove_file(&file) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+                _ => Ok(()),
+            };
+        }
+        let app = app_bundle()?;
+        let plist = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>local.shelf.larplauncher</string>
+  <key>ProgramArguments</key><array><string>/usr/bin/open</string><string>{}</string></array>
+  <key>RunAtLoad</key><true/>
+</dict>
+</plist>
+"#,
+            xml_escape(&path_str(&app))
+        );
+        fs::create_dir_all(file.parent().unwrap_or(Path::new("."))).map_err(|e| e.to_string())?;
+        fs::write(&file, plist).map_err(|e| e.to_string())
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = on;
-        Err("Starting with the computer is only available on Windows.".into())
+        Err("Starting with the computer is only available on Windows and Mac.".into())
     }
 }
 
@@ -421,16 +512,42 @@ fn tokenize(s: &str) -> Vec<String> {
     out
 }
 
-// Opens a link, shortcut or program through Windows, which also shows the admin prompt when one is needed.
+// Opens a link, shortcut or program the way double-clicking it would. On Windows this also shows the
+// admin prompt when one is needed.
 fn shell_open(target: &str) {
-    let mut c = Command::new("explorer.exe");
-    c.arg(target);
     #[cfg(windows)]
-    {
+    let mut c = {
         use std::os::windows::process::CommandExt;
+        let mut c = Command::new("explorer.exe");
         c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+        c
+    };
+    #[cfg(target_os = "macos")]
+    let mut c = Command::new("open");
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let mut c = Command::new("xdg-open");
+    c.arg(target);
     let _ = c.spawn();
+}
+
+// A Mac app bundle (Dolphin.app) is a folder, so it is started with macOS's `open` command.
+fn is_app_bundle(p: &str) -> bool {
+    cfg!(target_os = "macos") && Path::new(p).extension().is_some_and(|x| x.eq_ignore_ascii_case("app"))
+}
+
+// `open -W` waits until the app quits, so play time is still counted. `-n` starts a new copy of an
+// emulator, so it always gets the game to load even if it was already open.
+fn open_app_command(app: &str, args: &[String], emulator: bool) -> Command {
+    let mut c = Command::new("open");
+    c.arg("-W");
+    if emulator {
+        c.arg("-n");
+    }
+    c.arg("-a").arg(app);
+    if !args.is_empty() {
+        c.arg("--args").args(args);
+    }
+    c
 }
 
 #[tauri::command]
@@ -484,10 +601,19 @@ async fn launch(app: AppHandle, game: Game, emu: Option<Emu>) -> Launch {
     if exe.is_empty() || !Path::new(&exe).exists() {
         return fail(format!("{} not found: {exe}", if is_rom { "Emulator" } else { "Program" }));
     }
+    // A launcher app on a Mac (Steam.app) is just opened, like any other launcher.
+    if game.kind == "app" && is_app_bundle(&exe) {
+        shell_open(&exe);
+        return ok();
+    }
     let cwd = Path::new(&exe).parent().map(Path::to_path_buf).unwrap_or_default();
     let start = Instant::now();
+    let mut cmd = if is_app_bundle(&exe) { open_app_command(&exe, &args, is_rom) } else { Command::new(&exe) };
+    if !is_app_bundle(&exe) {
+        cmd.args(&args);
+    }
 
-    match Command::new(&exe).args(&args).current_dir(&cwd).spawn() {
+    match cmd.current_dir(&cwd).spawn() {
         Ok(mut child) => {
             let (id, timed) = (game.id, game.kind != "app"); // launchers stay open, so their time isn't counted
             std::thread::spawn(move || {

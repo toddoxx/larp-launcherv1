@@ -1,4 +1,4 @@
-# Builds Larp Launcher on GitHub and publishes it on the Releases page.
+# Builds Larp Launcher for Windows and Mac on GitHub and publishes it on the Releases page.
 # Start it from the Actions tab: "Release" > "Run workflow", then type the version number.
 name: Release
 on:
@@ -11,7 +11,7 @@ on:
 permissions:
   contents: write
 jobs:
-  release:
+  windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,10 +24,10 @@ jobs:
         run: |
           v="${{ inputs.version }}"
           [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "The version must look like 1.2.3"; exit 1; }
-          sed -i "s/\"version\": \"[^\"]*\"/\"version\": \"$v\"/" src-tauri/tauri.conf.json
-          sed -i "0,/^version = \".*\"/s//version = \"$v\"/" src-tauri/Cargo.toml
+          perl -pi -e "s/\"version\": \"[^\"]*\"/\"version\": \"$v\"/" src-tauri/tauri.conf.json
+          perl -0pi -e "s/^version = \".*?\"/version = \"$v\"/m" src-tauri/Cargo.toml
       - name: Build the app and installer
-        run: npx --yes @tauri-apps/cli@2 build
+        run: npx --yes @tauri-apps/cli@2 build --bundles nsis
       - name: Gather the downloads
         shell: bash
         run: |
@@ -35,6 +35,56 @@ jobs:
           mkdir dist
           cp src-tauri/target/release/bundle/nsis/*-setup.exe "dist/Larp-Launcher-$v-Setup.exe"
           cp src-tauri/target/release/larp-launcher.exe "dist/Larp-Launcher-$v-Portable.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Set version number
+        run: |
+          v="${{ inputs.version }}"
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "The version must look like 1.2.3"; exit 1; }
+          perl -pi -e "s/\"version\": \"[^\"]*\"/\"version\": \"$v\"/" src-tauri/tauri.conf.json
+          perl -0pi -e "s/^version = \".*?\"/version = \"$v\"/m" src-tauri/Cargo.toml
+      - name: Build the app (Apple silicon and Intel in one app)
+        run: npx --yes @tauri-apps/cli@2 build --target universal-apple-darwin --bundles app,dmg
+      - name: Make the Mac installer (.pkg)
+        run: |
+          v=$(perl -ne 'print $1 if /"version": "([^"]*)"/' src-tauri/tauri.conf.json)
+          mkdir -p pkgroot
+          cp -R "src-tauri/target/universal-apple-darwin/release/bundle/macos/Larp Launcher.app" pkgroot/
+          # Always install into Applications, even if a copy of the app is somewhere else.
+          pkgbuild --analyze --root pkgroot component.plist
+          plutil -replace 0.BundleIsRelocatable -bool NO component.plist
+          mkdir -p installer
+          pkgbuild --root pkgroot --component-plist component.plist --install-location /Applications \
+            --identifier local.shelf.larplauncher --version "$v" "installer/Larp Launcher.pkg"
+      - name: Gather the downloads
+        run: |
+          mkdir dist
+          cp src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg "dist/Larp-Launcher-${{ inputs.version }}-Mac.dmg"
+          cp "installer/Larp Launcher.pkg" "dist/Larp-Launcher-${{ inputs.version }}-Mac-Installer.pkg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: dist/*
+  publish:
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
       - name: Publish the release
         uses: softprops/action-gh-release@v2
         with:
@@ -42,7 +92,16 @@ jobs:
           name: Larp Launcher ${{ inputs.version }}
           files: dist/*
           body: |
-            **Larp-Launcher-${{ inputs.version }}-Setup.exe** installs Larp Launcher with a Start menu shortcut and an uninstaller.
-            **Larp-Launcher-${{ inputs.version }}-Portable.exe** runs without installing. Keep it in any folder.
+            **Windows**
+            - **Larp-Launcher-${{ inputs.version }}-Setup.exe** installs Larp Launcher with a Start menu shortcut and an uninstaller.
+            - **Larp-Launcher-${{ inputs.version }}-Portable.exe** runs without installing. Keep it in any folder.
 
             Windows may show "Windows protected your PC" because the app isn't code-signed. Click **More info**, then **Run anyway**.
+
+            **Mac**
+            - **Larp-Launcher-${{ inputs.version }}-Mac-Installer.pkg** installs Larp Launcher into Applications, step by step.
+            - **Larp-Launcher-${{ inputs.version }}-Mac.dmg**: open it and drag Larp Launcher into Applications.
+
+            Both work on Apple silicon and Intel Macs, macOS 10.15 or newer.
+
+            The first time you open the installer or the app, macOS may say it can't be verified, because it isn't notarized by Apple. Click **Done**, then open **System Settings > Privacy & Security**, scroll down and click **Open Anyway**.
