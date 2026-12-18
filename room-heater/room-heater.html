@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Room heater</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center;
+         font: 16px/1.5 system-ui, sans-serif; background: #17120f; color: #f3e9e2; }
+  main { width: min(460px, 92vw); padding: 28px; border-radius: 16px; background: #231a15;
+         box-shadow: 0 10px 40px #0008; }
+  h1 { margin: 0 0 4px; font-size: 24px; }
+  p.sub { margin: 0 0 22px; color: #bfa99b; font-size: 14px; }
+  label { display: block; margin: 18px 0 6px; font-weight: 600; }
+  .row { display: flex; align-items: center; gap: 12px; }
+  input[type=range] { flex: 1; accent-color: #ff7a2f; }
+  .val { min-width: 92px; text-align: right; color: #ffb38a; font-variant-numeric: tabular-nums; }
+  select, input[type=checkbox] { accent-color: #ff7a2f; font: inherit; }
+  select { background: #2e231c; color: inherit; border: 1px solid #4a382c; border-radius: 8px; padding: 6px 8px; }
+  button { margin-top: 26px; width: 100%; padding: 14px; font: 600 18px system-ui, sans-serif;
+           border: 0; border-radius: 12px; cursor: pointer; background: #ff7a2f; color: #1a0f08; }
+  button.on { background: #3a2c23; color: #ffb38a; }
+  #status { margin-top: 16px; min-height: 1.5em; text-align: center; color: #bfa99b; font-size: 14px; }
+  .glow { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 2s;
+          background: radial-gradient(circle at 50% 110%, #ff5a1f55, transparent 60%); }
+  body.heating .glow { opacity: 1; }
+  canvas { position: fixed; width: 1px; height: 1px; left: -10px; top: -10px; }
+  small { display: block; margin-top: 18px; color: #8f7b6e; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="glow"></div>
+<main>
+  <h1>Room heater</h1>
+  <p class="sub">Keeps your computer busy so it gives off more heat.</p>
+
+  <label for="cores">Processor (CPU)</label>
+  <div class="row">
+    <input id="cores" type="range" min="0" value="0">
+    <span class="val" id="coresVal"></span>
+  </div>
+
+  <label><input id="gpu" type="checkbox" checked> Use the graphics card too (more heat)</label>
+
+  <label for="timer">Turn off after</label>
+  <select id="timer">
+    <option value="0">Never (until I press stop)</option>
+    <option value="15">15 minutes</option>
+    <option value="30">30 minutes</option>
+    <option value="60" selected>1 hour</option>
+    <option value="120">2 hours</option>
+    <option value="240">4 hours</option>
+  </select>
+
+  <button id="go">Start heating</button>
+  <div id="status"></div>
+  <small>Keep this tab open and in front. Closing the tab stops it instantly.
+  Your computer slows itself down if it gets too hot, so running it for hours is safe.</small>
+</main>
+<canvas id="c"></canvas>
+
+<script>
+const total = navigator.hardwareConcurrency || 4;
+const coresEl = document.getElementById('cores');
+const coresVal = document.getElementById('coresVal');
+const gpuEl = document.getElementById('gpu');
+const timerEl = document.getElementById('timer');
+const goBtn = document.getElementById('go');
+const statusEl = document.getElementById('status');
+
+coresEl.max = total;
+coresEl.value = total;
+const showCores = () => coresVal.textContent = coresEl.value + ' of ' + total + ' cores';
+showCores();
+
+// Each worker does nonstop math on one processor core.
+const workerCode = `
+  let x = 0;
+  for (;;) {
+    for (let i = 0; i < 1e7; i++) x = Math.sqrt(x + i) * Math.sin(i);
+    if (x === 42) postMessage(x); // keeps the math from being skipped
+  }`;
+const workerUrl = URL.createObjectURL(new Blob([workerCode], { type: 'text/javascript' }));
+
+let workers = [];
+let running = false;
+let endAt = 0;
+let tick = null;
+
+function setWorkers(n) {
+  while (workers.length > n) workers.pop().terminate();
+  while (workers.length < n) workers.push(new Worker(workerUrl));
+}
+
+// Graphics card: draw a heavy shader over and over.
+const canvas = document.getElementById('c');
+let gl = null, gpuOk = false;
+function initGpu() {
+  if (gl) return gpuOk;
+  canvas.width = 1920; canvas.height = 1080;
+  gl = canvas.getContext('webgl2', { powerPreference: 'high-performance', antialias: false })
+    || canvas.getContext('webgl', { powerPreference: 'high-performance', antialias: false });
+  if (!gl) return false;
+  const vs = 'attribute vec2 p; void main(){ gl_Position = vec4(p,0.,1.); }';
+  const fs = `precision highp float; uniform float t;
+    void main(){ vec2 u = gl_FragCoord.xy * 0.001; float a = t;
+      for (int i = 0; i < 400; i++) { a = sin(a * 1.3 + u.x) * cos(a + u.y) + fract(a * 7.1); }
+      gl_FragColor = vec4(a, a * 0.5, 0.0, 1.0); }`;
+  const prog = gl.createProgram();
+  for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    gl.attachShader(prog, s);
+  }
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return false;
+  gl.useProgram(prog);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, 'p');
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  gl.tLoc = gl.getUniformLocation(prog, 't');
+  gpuOk = true;
+  return true;
+}
+let draws = 2, t = 0;
+function gpuFrame() {
+  if (!running || !gpuEl.checked || !gpuOk) return;
+  const start = performance.now();
+  for (let i = 0; i < draws; i++) {
+    gl.uniform1f(gl.tLoc, t += 0.01);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); // wait for the card
+  // Aim for about 40 ms of work per frame so the screen stays responsive.
+  const ms = performance.now() - start;
+  if (ms < 30 && draws < 64) draws++;
+  else if (ms > 50 && draws > 1) draws--;
+  requestAnimationFrame(gpuFrame);
+}
+
+function fmt(ms) {
+  const m = Math.ceil(ms / 60000);
+  return m >= 60 ? Math.floor(m / 60) + ' h ' + (m % 60) + ' min' : m + ' min';
+}
+function updateStatus() {
+  if (!running) { statusEl.textContent = ''; return; }
+  let s = 'Heating with ' + workers.length + ' cores';
+  if (gpuEl.checked) s += gpuOk ? ' and the graphics card' : ' (graphics card not available)';
+  if (endAt) {
+    const left = endAt - Date.now();
+    if (left <= 0) { stop(); statusEl.textContent = 'Timer finished, heater is off.'; return; }
+    s += ' · turns off in ' + fmt(left);
+  }
+  statusEl.textContent = s + '.';
+}
+
+function start() {
+  running = true;
+  setWorkers(+coresEl.value);
+  if (gpuEl.checked && initGpu()) requestAnimationFrame(gpuFrame);
+  const mins = +timerEl.value;
+  endAt = mins ? Date.now() + mins * 60000 : 0;
+  tick = setInterval(updateStatus, 1000);
+  goBtn.textContent = 'Stop'; goBtn.classList.add('on');
+  document.body.classList.add('heating');
+  updateStatus();
+}
+function stop() {
+  running = false;
+  setWorkers(0);
+  clearInterval(tick);
+  goBtn.textContent = 'Start heating'; goBtn.classList.remove('on');
+  document.body.classList.remove('heating');
+  updateStatus();
+}
+
+goBtn.onclick = () => running ? stop() : start();
+coresEl.oninput = () => { showCores(); if (running) { setWorkers(+coresEl.value); updateStatus(); } };
+gpuEl.onchange = () => {
+  if (running && gpuEl.checked && initGpu()) requestAnimationFrame(gpuFrame);
+  updateStatus();
+};
+timerEl.onchange = () => { if (running) { const m = +timerEl.value; endAt = m ? Date.now() + m * 60000 : 0; updateStatus(); } };
+</script>
+</body>
+</html>
