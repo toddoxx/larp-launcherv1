@@ -1,0 +1,50 @@
+# Builds the Room Heater app for Windows and Mac whenever its files change.
+name: Room Heater
+on:
+  push:
+    paths:
+      - 'room-heater/**'
+      - '.github/workflows/room-heater.yml'
+  workflow_dispatch:
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: room-heater/src-tauri
+      - name: Build
+        working-directory: room-heater
+        run: npx --yes @tauri-apps/cli@2 build --no-bundle
+      - name: Name the program
+        shell: bash
+        run: |
+          mkdir out
+          cp room-heater/src-tauri/target/release/room-heater.exe "out/Room Heater.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Room-Heater-Windows
+          path: out/Room Heater.exe
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: room-heater/src-tauri
+      - name: Build (Apple silicon and Intel in one app)
+        working-directory: room-heater
+        run: npx --yes @tauri-apps/cli@2 build --target universal-apple-darwin --bundles app
+      - name: Zip the app
+        run: |
+          mkdir out
+          ditto -c -k --keepParent "room-heater/src-tauri/target/universal-apple-darwin/release/bundle/macos/Room Heater.app" "out/Room Heater.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Room-Heater-Mac
+          path: out/Room Heater.zip
